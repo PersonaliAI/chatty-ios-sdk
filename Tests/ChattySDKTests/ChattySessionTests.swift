@@ -46,7 +46,7 @@ final class ChattySessionTests: XCTestCase {
         let sid = ChattySession.newSession(botId: botId)
         let suffix = sid.dropFirst(2) // drop "v-"
         XCTAssertFalse(suffix.contains("-"))
-        XCTAssertEqual(suffix, suffix.lowercased())
+        XCTAssertEqual(String(suffix), suffix.lowercased())
     }
 
     func testSecureStoreMigratesLegacyUserDefaultsSession() {
