@@ -13,12 +13,9 @@ concurrency:
 jobs:
   build:
     name: Build & test (SwiftPM)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
 
       - name: Swift build
         run: swift build
@@ -28,12 +25,9 @@ jobs:
 
   example-app:
     name: Build example app
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
 
       - name: Build ChattySDKExample for iOS Simulator
         run: |
@@ -45,7 +39,7 @@ jobs:
 
   lint-podspec:
     name: Lint CocoaPods podspec
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       # `pod spec lint` resolves the source from git (the tag in `s.source`),

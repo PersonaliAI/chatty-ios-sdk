@@ -11,12 +11,9 @@ permissions:
 jobs:
   build-xcframework:
     name: Build XCFramework & publish
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
 
       - name: Verify swift build
         run: swift build -c release
@@ -95,12 +92,9 @@ jobs:
 
   example-app-simulator:
     name: Build example app (Simulator)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
 
       # Unsigned Simulator build only — a real device .ipa needs an Apple
       # Developer Program certificate + provisioning profile, which this
