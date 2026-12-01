@@ -2,11 +2,13 @@
 
 # Chatty iOS SDK
 
-**Native SwiftUI chat UI for [Chatty](https://github.com/PersonaliAI/chatty) — zero WebView, zero compromise.**
+**Native SwiftUI chat UI + hardened `WKWebView` embed & LiveKit voice views for [Chatty](https://github.com/PersonaliAI/chatty).**
 
-Drop a fully native, on-brand support chat into any iOS app in minutes. Talks directly to the
-same `/api/widget/*` backend as the Chatty web widget, and renders every bubble, avatar, and
-composer with real SwiftUI views — no WKWebView, no JS bridge, no compromise on feel.
+Drop a fully native, on-brand support chat (`ChattyChatView`, `ChattyLauncher`) or the full
+hosted widget (`ChattyEmbedView`, `ChattyVoiceView`) into any iOS 15+ app in minutes. Includes
+Keychain-backed credentialed identity (`POST /api/widget/identity` + `X-Chatty-Visitor`),
+SSE streaming, push token registration, white-label theme support (`color_scheme`, `hide_branding`,
+`show_sender_tag`), and an Apple App Store `PrivacyInfo.xcprivacy` manifest.
 
 [![CI](https://github.com/PersonaliAI/chatty-ios-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/PersonaliAI/chatty-ios-sdk/actions/workflows/ci.yml)
 [![SPM compatible](https://img.shields.io/badge/SPM-compatible-brightgreen.svg)](#install)
@@ -41,11 +43,10 @@ official LiveKit UI in voice-only mode.
 
 | | |
 |---|---|
-| **No WebView, anywhere** | Every bubble, avatar, and the composer are real SwiftUI views — no iframe, no JS bridge, no WKWebView overhead. |
-| **Matches your dashboard automatically** | Fetches the bot's theme and renders with the exact colors, corner radii, and launcher shape chosen in the dashboard — no manual styling. |
-| **Two integration shapes** | A floating [`ChattyLauncher`](#chattylauncher) button + sheet, or an embedded [`ChattyChatView`](#chattychatview) inside your own view hierarchy. |
-| **A real composer, not a stub** | Full-Unicode emoji picker (search + categories, ~1,850 emoji), animated attach menu (camera, photo library, documents, location), and mic-to-text voice notes — built in, not bolted on. |
-| **Zero third-party dependencies** | Only Apple's own SwiftUI, PhotosUI, AVFoundation, and Foundation. |
+| **Native SwiftUI + Optional Hardened Embed** | `ChattyChatView` and `ChattyLauncher` render pure SwiftUI views; `ChattyEmbedView` and `ChattyVoiceView` provide origin-locked `WKWebView` parity when full web widget/voice UI is desired. |
+| **Enterprise Security & App Store Ready** | Ships `PrivacyInfo.xcprivacy`, Keychain-backed credentialed sessions (`X-Chatty-Visitor`), verified JWT `identify()`, push registration, and strict URL scheme filtering. |
+| **Matches your dashboard automatically** | Fetches the bot's theme (`color_scheme`, `hide_branding`, `show_sender_tag`, corner radii, launcher shape) and renders it automatically. |
+| **Zero third-party dependencies** | Uses only Apple frameworks (`SwiftUI`, `PhotosUI`, `AVFoundation`, `WebKit`, `Security`, `Foundation`). |
 
 ## Install
 

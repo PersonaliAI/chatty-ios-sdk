@@ -21,6 +21,9 @@ jobs:
       - name: Verify swift build
         run: swift build -c release
 
+      - name: Run Swift tests
+        run: swift test
+
       - name: Archive for iOS device
         run: |
           xcodebuild archive \

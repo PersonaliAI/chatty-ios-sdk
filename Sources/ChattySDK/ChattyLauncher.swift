@@ -24,6 +24,7 @@ public struct ChattyLauncher: View {
     @State private var unread = 0
     @State private var designId = "minimal"
     @State private var rawWidgetStyle: String?
+    @State private var colorScheme: ChattyColorScheme?
 
     public init(
         botId: String,
@@ -47,9 +48,18 @@ public struct ChattyLauncher: View {
         self.enableLocationSharing = enableLocationSharing
     }
 
-    private var tokens: ChattyDesignTokens { chattyDesignTokens[designId] ?? chattyDesignTokens["minimal"]! }
-    private var resolvedColor: Color { colorOverride ?? tokens.launcherBg }
-    private var isGradient: Bool { colorOverride == nil && designId == "gradient-glow" }
+    private var tokens: ChattyDesignTokens {
+        let base = chattyDesignTokens[designId] ?? ChattyDesignTokens.minimalFallback
+        return base.applying(colorScheme)
+    }
+
+    private var resolvedColor: Color {
+        colorOverride ?? chattyParseColor(colorScheme?.launcher?.bg) ?? tokens.launcherBg
+    }
+
+    private var isGradient: Bool {
+        colorOverride == nil && colorScheme?.launcher?.bg == nil && designId == "gradient-glow"
+    }
 
     public var body: some View {
         VStack {
@@ -94,7 +104,7 @@ public struct ChattyLauncher: View {
                 enableLocationSharing: enableLocationSharing
             )
         }
-        .task { await loadDesign() }
+        .task(id: "\(botId)|\(baseURL)") { await loadDesign() }
     }
 
     private var gradientBackground: some View {
@@ -109,6 +119,7 @@ public struct ChattyLauncher: View {
             let theme = try await ChattyClient(botId: botId, baseURL: baseURL, host: host).getTheme()
             designId = chattyNormalizeWidgetStyle(theme.widget_style)
             rawWidgetStyle = theme.widget_style
+            colorScheme = theme.colorScheme
         } catch {
             // keep the fallback design — a failed theme fetch shouldn't block the button from rendering
         }

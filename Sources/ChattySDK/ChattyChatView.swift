@@ -2,10 +2,10 @@ import SwiftUI
 import PhotosUI
 import UserNotifications
 import CoreLocation
+import UniformTypeIdentifiers
 #if os(iOS)
 import AVFoundation
 import UIKit
-import UniformTypeIdentifiers
 #endif
 
 /// Full Chatty chat screen: header (with notification/clear-chat actions),
@@ -20,6 +20,8 @@ import UniformTypeIdentifiers
 /// buttons simply don't appear when built for macOS.
 public struct ChattyChatView: View {
     @StateObject private var viewModel: ChattyViewModel
+    @StateObject private var locationFetcher = ChattyLocationFetcher()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var input: String = ""
 
     /// Called when the header's notification-bell button is tapped, after the OS
@@ -72,23 +74,24 @@ public struct ChattyChatView: View {
         self.enableLocationSharing = enableLocationSharing
     }
 
-    /// Falls back to primary_color-on-white when the bot uses an unrecognized
-    /// widget_style (shouldn't happen — chattyNormalizeWidgetStyle always
-    /// resolves to one of the 10 keys — but keeps this view crash-proof).
     private var tokens: ChattyDesignTokens {
         let id = chattyNormalizeWidgetStyle(viewModel.theme?.widget_style)
-        return chattyDesignTokens[id] ?? chattyDesignTokens["minimal"]!
+        let base = chattyDesignTokens[id] ?? ChattyDesignTokens.minimalFallback
+        return base.applying(viewModel.theme?.colorScheme)
     }
+
     private var isGradientGlow: Bool {
         chattyNormalizeWidgetStyle(viewModel.theme?.widget_style) == "gradient-glow"
+            && viewModel.theme?.colorScheme?.header?.bg == nil
     }
 
     public var body: some View {
         let t = tokens
-        // The send button and the "primary accent" (spinner tint etc.) track
-        // the design's own user-bubble color, same as web — every design's
-        // .send-btn background matches its .user-bubble background there.
-        let accent = t.userBubbleBg
+        let cs = viewModel.theme?.colorScheme
+        let accent = chattyParseColor(cs?.sendBtn?.bg) ?? t.userBubbleBg
+        let sendText = chattyParseColor(cs?.sendBtn?.text) ?? t.userBubbleText
+        let inputBg = chattyParseColor(cs?.inputBar?.bg) ?? t.containerBg
+        let inputIconTint = chattyParseColor(cs?.inputBar?.icon) ?? Color(red: 0.61, green: 0.64, blue: 0.69)
 
         VStack(spacing: 0) {
             if !viewModel.ready {
@@ -105,11 +108,39 @@ public struct ChattyChatView: View {
                 if let error = viewModel.error {
                     banner(error, bg: Color(red: 0.996, green: 0.886, blue: 0.886))
                 }
-                composer(t: t, accent: accent)
+                composer(t: t, accent: accent, sendText: sendText, inputBg: inputBg, iconTint: inputIconTint)
+                if viewModel.theme?.hideBranding != true {
+                    Text("Powered by Chatty")
+                        .font(.system(size: 9))
+                        .foregroundColor(t.headerText.opacity(0.45))
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 4)
+                }
             }
         }
         .background(t.containerBg)
-        .onAppear { viewModel.load() }
+        .onAppear {
+            viewModel.load()
+            if viewModel.ready {
+                viewModel.startPolling()
+            }
+        }
+        .onDisappear {
+            viewModel.stopPolling()
+            cleanupResources()
+        }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .active:
+                if viewModel.ready {
+                    viewModel.startPolling()
+                }
+            case .inactive, .background:
+                viewModel.stopPolling()
+            @unknown default:
+                break
+            }
+        }
     }
 
     @ViewBuilder
@@ -179,8 +210,7 @@ public struct ChattyChatView: View {
     }
 
     // Requests the OS notification permission before invoking the callback — same shape as
-    // Android's POST_NOTIFICATIONS ask. Actually delivering a push still needs APNs/FCM/etc.
-    // wired up at the app level (see the README).
+    // Android's POST_NOTIFICATIONS ask.
     private func onBellPress() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in
             DispatchQueue.main.async { onNotificationBellPress?() }
@@ -215,15 +245,7 @@ public struct ChattyChatView: View {
     }
 
     private func parsedMessage(_ text: String) -> Text {
-        if #available(iOS 15.0, *) {
-            do {
-                return Text(try AttributedString(markdown: text))
-            } catch {
-                return Text(text)
-            }
-        } else {
-            return Text(text)
-        }
+        Text(chattySanitizedMarkdown(text))
     }
 
     @ViewBuilder
@@ -242,35 +264,68 @@ public struct ChattyChatView: View {
         }
     }
 
+    @ViewBuilder
+    private func attachmentView(for fileURL: URL, isUser: Bool, t: ChattyDesignTokens) -> some View {
+        if chattyIsImageFileURL(fileURL) {
+            AsyncImage(url: fileURL) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color.gray.opacity(0.2) }
+                .frame(width: 180, height: 130)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        } else {
+            let fg = isUser ? t.userBubbleText : t.botBubbleText
+            HStack(spacing: 8) {
+                Image(systemName: "doc.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(fg)
+                Text(fileURL.lastPathComponent)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(fg)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(fg.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
     private func bubble(_ message: ChattyMessage, t: ChattyDesignTokens, maxWidth: CGFloat) -> some View {
         let isUser = message.role == .user
         let radius = isUser ? t.userBubbleRadius : t.botBubbleRadius
+        let showSenderTag = viewModel.theme?.showSenderTag == true
         return HStack(spacing: 0) {
             if isUser { Spacer(minLength: 0) }
             HStack(alignment: .bottom, spacing: 8) {
                 if !isUser { botAvatar(t: t) }
-                VStack(alignment: .leading, spacing: 6) {
-                    if let fileURL = message.fileURL {
-                        AsyncImage(url: fileURL) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Color.gray.opacity(0.2) }
-                            .frame(width: 180, height: 130)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 2) {
+                    if !isUser && showSenderTag {
+                        Text(message.role == .agent ? "HUMAN AGENT" : "AI")
+                            .font(.system(size: 9, weight: .semibold))
+                            .tracking(0.6)
+                            .foregroundColor(t.botBubbleText.opacity(0.5))
+                            .padding(.leading, 2)
                     }
-                    if !message.text.isEmpty {
-                        if isUser {
-                            Text(message.text)
-                                .font(.system(size: 13))
-                                .foregroundColor(t.userBubbleText)
-                        } else {
-                            parsedMessage(message.text)
-                                .font(.system(size: 13))
-                                .foregroundColor(t.botBubbleText)
-                                .tint(t.userBubbleBg)
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let fileURL = message.fileURL {
+                            attachmentView(for: fileURL, isUser: isUser, t: t)
+                        }
+                        if !message.text.isEmpty {
+                            if isUser {
+                                Text(message.text)
+                                    .font(.system(size: 13))
+                                    .foregroundColor(t.userBubbleText)
+                            } else {
+                                parsedMessage(message.text)
+                                    .font(.system(size: 13))
+                                    .foregroundColor(t.botBubbleText)
+                                    .tint(t.userBubbleBg)
+                            }
                         }
                     }
+                    .padding(10) // p-2.5 on web
+                    .background(isUser ? t.userBubbleBg : t.botBubbleBg)
+                    .clipShape(ChattyBubbleShape(radius: radius, isUser: isUser))
                 }
-                .padding(10) // p-2.5 on web
-                .background(isUser ? t.userBubbleBg : t.botBubbleBg)
-                .clipShape(ChattyBubbleShape(radius: radius, isUser: isUser))
             }
             .frame(maxWidth: maxWidth) // max-w-[88%] on web — bubble still sizes to its own content up to this cap.
             if !isUser { Spacer(minLength: 0) }
@@ -326,7 +381,7 @@ public struct ChattyChatView: View {
 
     @State private var showEmojiPicker = false
     @State private var showAttachMenu = false
-    @State private var locationFetcher = ChattyLocationFetcher()
+    @State private var trackedTempFiles: [URL] = []
     #if os(iOS)
     @State private var showCameraPicker = false
     @State private var showDocumentPicker = false
@@ -351,7 +406,32 @@ public struct ChattyChatView: View {
         }
     }
 
-    private func composer(t: ChattyDesignTokens, accent: Color) -> some View {
+    private func trackTempFile(_ url: URL) {
+        trackedTempFiles.append(url)
+    }
+
+    private func cleanupResources() {
+        #if os(iOS)
+        recordingTimer?.invalidate()
+        recordingTimer = nil
+        if let recorder = audioRecorder {
+            recorder.stop()
+            audioRecorder = nil
+            try? AVAudioSession.sharedInstance().setActive(false)
+        }
+        if let recURL = recordingURL {
+            try? FileManager.default.removeItem(at: recURL)
+            recordingURL = nil
+        }
+        isRecording = false
+        #endif
+        for url in trackedTempFiles {
+            try? FileManager.default.removeItem(at: url)
+        }
+        trackedTempFiles.removeAll()
+    }
+
+    private func composer(t: ChattyDesignTokens, accent: Color, sendText: Color, inputBg: Color, iconTint: Color) -> some View {
         // Bordered rounded-16pt bar with the input on top and an icon row
         // (emoji + attach + mic + send) below, matching .chat-input-bar on web.
         VStack(alignment: .leading, spacing: 4) {
@@ -381,7 +461,7 @@ public struct ChattyChatView: View {
                     }
                 }) {
                     Image(systemName: "face.smiling")
-                        .foregroundColor(Color(red: 0.61, green: 0.64, blue: 0.69))
+                        .foregroundColor(iconTint)
                         .frame(width: 28, height: 28)
                 }
                 Button(action: {
@@ -390,14 +470,14 @@ public struct ChattyChatView: View {
                     }
                 }) {
                     Image(systemName: "paperclip")
-                        .foregroundColor(Color(red: 0.61, green: 0.64, blue: 0.69))
+                        .foregroundColor(iconTint)
                         .frame(width: 28, height: 28)
                 }
                 #if os(iOS)
                 if enableVoiceNotes {
                     Button(action: { isRecording ? stopRecordingAndTranscribe() : requestMicAndRecord() }) {
                         Image(systemName: isRecording ? "stop.circle.fill" : "mic")
-                            .foregroundColor(isRecording ? Color(red: 0.937, green: 0.267, blue: 0.267) : Color(red: 0.61, green: 0.64, blue: 0.69))
+                            .foregroundColor(isRecording ? Color(red: 0.937, green: 0.267, blue: 0.267) : iconTint)
                             .frame(width: 28, height: 28)
                     }
                 }
@@ -406,7 +486,7 @@ public struct ChattyChatView: View {
                 ChattySendButton(
                     style: viewModel.theme?.send_button_style,
                     accent: accent,
-                    textColor: t.userBubbleText,
+                    textColor: sendText,
                     enabled: !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !viewModel.sending,
                     action: send
                 )
@@ -415,7 +495,7 @@ public struct ChattyChatView: View {
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 6)
-        .background(t.containerBg)
+        .background(inputBg)
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(t.headerText.opacity(0.12)))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .padding(10)
@@ -429,8 +509,10 @@ public struct ChattyChatView: View {
             CameraPicker { image in
                 if let data = image.jpegData(compressionQuality: 0.9) {
                     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
-                    try? data.write(to: tempURL)
-                    viewModel.sendImage(fileURL: tempURL, mimeType: "image/jpeg", caption: "")
+                    if (try? data.write(to: tempURL)) != nil {
+                        trackTempFile(tempURL)
+                        viewModel.sendImage(fileURL: tempURL, mimeType: "image/jpeg", caption: "")
+                    }
                 }
             }
         }
@@ -474,9 +556,10 @@ public struct ChattyChatView: View {
             }
             #endif
             if #available(iOS 16.0, macOS 13.0, *) {
-                PhotoLibraryOption(onPicked: { url in
+                PhotoLibraryOption(onPicked: { url, mimeType in
                     showAttachMenu = false
-                    viewModel.sendImage(fileURL: url, mimeType: "image/jpeg", caption: "")
+                    trackTempFile(url)
+                    viewModel.sendImage(fileURL: url, mimeType: mimeType, caption: "")
                 })
             } else {
                 attachMenuOption(systemName: "photo.fill", label: "Photo Library") {
@@ -574,7 +657,8 @@ public struct ChattyChatView: View {
                 recordingSeconds += 1
             }
         } catch {
-            // mic busy/unavailable — silently no-op rather than crash the composer
+            try? FileManager.default.removeItem(at: url)
+            try? session.setActive(false)
         }
     }
 
@@ -584,14 +668,19 @@ public struct ChattyChatView: View {
         isRecording = false
         audioRecorder?.stop()
         try? AVAudioSession.sharedInstance().setActive(false)
-        guard let url = recordingURL, recordingSeconds >= 1 else {
+        guard let url = recordingURL else {
             audioRecorder = nil
-            recordingURL = nil
             return
         }
+        let duration = recordingSeconds
         audioRecorder = nil
         recordingURL = nil
+        guard duration >= 1 else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
         viewModel.transcribeVoiceNote(fileURL: url, mimeType: "audio/mp4") { text in
+            try? FileManager.default.removeItem(at: url)
             if let text, !text.isEmpty {
                 input = input.isEmpty ? text : "\(input) \(text)"
             }
@@ -606,6 +695,36 @@ public struct ChattyChatView: View {
         showAttachMenu = false
         viewModel.sendText(text)
     }
+}
+
+/// Parses Markdown and strips any link whose scheme is not `https`, `http`, or `mailto`.
+internal func chattySanitizedMarkdown(_ text: String) -> AttributedString {
+    guard var attributed = try? AttributedString(markdown: text) else {
+        return AttributedString(text)
+    }
+    let allowedSchemes: Set<String> = ["https", "http", "mailto"]
+    let unsafeRanges: [Range<AttributedString.Index>] = attributed.runs.compactMap { run in
+        guard let url = run.link else { return nil }
+        guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme) else {
+            return run.range
+        }
+        if (scheme == "https" || scheme == "http"), (url.host?.isEmpty != false) {
+            return run.range
+        }
+        return nil
+    }
+    for range in unsafeRanges {
+        attributed[range].link = nil
+    }
+    return attributed
+}
+
+/// Returns true when the URL points to a common image extension so non-image
+/// documents render as an attachment chip instead of a broken `AsyncImage`.
+internal func chattyIsImageFileURL(_ url: URL) -> Bool {
+    let ext = url.pathExtension.lowercased()
+    let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"]
+    return imageExtensions.contains(ext)
 }
 
 /// bot/logo(no logoUrl)/custom(no avatarUrl) fall back to a generic chat
@@ -712,7 +831,7 @@ private struct ChattySendButton: View {
 @available(iOS 16.0, macOS 13.0, *)
 private struct PhotoLibraryOption: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
-    let onPicked: (URL) -> Void
+    let onPicked: (URL, String) -> Void
 
     var body: some View {
         PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
@@ -731,18 +850,37 @@ private struct PhotoLibraryOption: View {
         }
         .onChange(of: selectedPhotoItem) { newItem in
             guard let item = newItem else { return }
+            let resolved = Self.resolveType(for: item.supportedContentTypes)
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
-                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
-                    do {
-                        try data.write(to: tempURL)
-                        await MainActor.run { onPicked(tempURL) }
-                    } catch {
-                        print("Failed to save image")
+                    let tempURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("\(UUID().uuidString).\(resolved.ext)")
+                    if (try? data.write(to: tempURL)) != nil {
+                        await MainActor.run {
+                            selectedPhotoItem = nil
+                            onPicked(tempURL, resolved.mimeType)
+                        }
                     }
                 }
             }
         }
+    }
+
+    private static func resolveType(for types: [UTType]) -> (ext: String, mimeType: String) {
+        for type in types {
+            if type.conforms(to: .png) { return ("png", "image/png") }
+            if type.conforms(to: .heic) { return ("heic", "image/heic") }
+            if type.conforms(to: .heif) { return ("heif", "image/heif") }
+            if type.conforms(to: .gif) { return ("gif", "image/gif") }
+            if type.conforms(to: .webP) { return ("webp", "image/webp") }
+            if type.conforms(to: .jpeg) { return ("jpg", "image/jpeg") }
+        }
+        if let first = types.first,
+           let ext = first.preferredFilenameExtension,
+           let mime = first.preferredMIMEType {
+            return (ext, mime)
+        }
+        return ("jpg", "image/jpeg")
     }
 }
 
@@ -812,10 +950,9 @@ private struct DocumentPicker: UIViewControllerRepresentable {
 #endif
 
 /// Requests when-in-use location authorization and a single fix, then hands
-/// it back via completion. Not an ObservableObject — the caller (a View)
-/// applies the result directly rather than observing published state, so
-/// there's nothing here for SwiftUI to subscribe to.
-private final class ChattyLocationFetcher: NSObject, CLLocationManagerDelegate {
+/// it back via completion. Conforms to `ObservableObject` so SwiftUI owns a
+/// single stable instance via `@StateObject`.
+private final class ChattyLocationFetcher: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var completion: ((CLLocation?) -> Void)?
 

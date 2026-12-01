@@ -23,11 +23,8 @@ jobs:
       - name: Swift build
         run: swift build
 
-      # No Tests/ target exists yet (see CONTRIBUTING.md) — `swift test`
-      # errors out with "no tests found" rather than passing 0 tests, so
-      # skip it until a test target is added instead of failing CI on it.
       - name: Swift test
-        run: test -d Tests && swift test || echo "No Tests/ target yet — skipping"
+        run: swift test
 
   example-app:
     name: Build example app

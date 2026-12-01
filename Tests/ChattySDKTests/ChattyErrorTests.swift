@@ -12,6 +12,19 @@ final class ChattyErrorTests: XCTestCase {
         XCTAssertEqual(ChattyError.domainNotAllowed.errorDescription, "Chatty: request rejected (403)")
     }
 
+    func testInvalidURLDescription() {
+        XCTAssertEqual(ChattyError.invalidURL.errorDescription, "Chatty: invalid URL")
+    }
+
+    func testFileTooLargeDescriptionMentionsLimitInMB() {
+        let message = ChattyError.fileTooLarge(maxBytes: 10 * 1024 * 1024).errorDescription ?? ""
+        XCTAssertTrue(message.contains("10MB"))
+    }
+
+    func testStreamErrorDescriptionIncludesDetail() {
+        XCTAssertEqual(ChattyError.streamError("interrupted").errorDescription, "Chatty stream error: interrupted")
+    }
+
     func testHTTPDescriptionIncludesStatusCode() {
         XCTAssertEqual(ChattyError.http(500).errorDescription, "Chatty request failed: 500")
         XCTAssertEqual(ChattyError.http(404).errorDescription, "Chatty request failed: 404")

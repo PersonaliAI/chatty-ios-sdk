@@ -1,13 +1,14 @@
 Pod::Spec.new do |s|
   s.name             = "ChattySDK"
-  s.version          = "1.1.0"
-  s.summary          = "Official iOS SDK for Chatty AI chatbots — native SwiftUI, no WebView."
+  s.version          = "1.2.0"
+  s.summary          = "Official iOS SDK for Chatty AI chatbots — native SwiftUI chat plus hardened WebKit embed & voice views."
   s.description      = <<-DESC
-    Native SwiftUI chat UI for Chatty. Talks directly to the same
-    /api/widget/* backend as the Chatty web widget and renders every
-    bubble, avatar, and composer with real SwiftUI views — no WebView,
-    no JS bridge. Automatically matches whichever of the 10 Chatty
-    widget designs is selected for the bot in the dashboard.
+    Official iOS and macOS SDK for Chatty. Provides native SwiftUI chat UI
+    (ChattyLauncher and ChattyChatView) with SSE token streaming, Keychain-backed
+    credentialed visitor identity, media/voice uploads, push token registration,
+    feedback/CSAT APIs, and paid white-label theming, alongside optional hardened
+    WebKit views (ChattyEmbedView and ChattyVoiceView) for full widget/LiveKit
+    voice parity.
   DESC
   s.homepage         = "https://github.com/PersonaliAI/chatty-ios-sdk"
   s.license          = { :type => "MIT", :file => "LICENSE" }
@@ -19,5 +20,8 @@ Pod::Spec.new do |s|
   s.swift_version    = "5.7"
 
   s.source_files     = "Sources/ChattySDK/**/*.swift"
-  s.frameworks       = "SwiftUI", "PhotosUI"
+  s.resource_bundles = {
+    "ChattySDK_Privacy" => ["Sources/ChattySDK/PrivacyInfo.xcprivacy"]
+  }
+  s.frameworks       = "SwiftUI", "PhotosUI", "WebKit", "AVFoundation", "CoreLocation", "UserNotifications", "Security"
 end

@@ -23,6 +23,23 @@ public struct ChattyDesignTokens {
     public let launcherBg: Color
     public let launcherShadow: Color
 
+    public init(containerBg: Color, headerBg: Color, headerText: Color,
+                botBubbleBg: Color, botBubbleText: Color, botBubbleRadius: CGFloat,
+                userBubbleBg: Color, userBubbleText: Color, userBubbleRadius: CGFloat,
+                launcherBg: Color, launcherShadow: Color) {
+        self.containerBg = containerBg
+        self.headerBg = headerBg
+        self.headerText = headerText
+        self.botBubbleBg = botBubbleBg
+        self.botBubbleText = botBubbleText
+        self.botBubbleRadius = botBubbleRadius
+        self.userBubbleBg = userBubbleBg
+        self.userBubbleText = userBubbleText
+        self.userBubbleRadius = userBubbleRadius
+        self.launcherBg = launcherBg
+        self.launcherShadow = launcherShadow
+    }
+
     public init(containerBg: String, headerBg: String, headerText: String,
                 botBubbleBg: String, botBubbleText: String, botBubbleRadius: CGFloat,
                 userBubbleBg: String, userBubbleText: String, userBubbleRadius: CGFloat,
@@ -39,6 +56,60 @@ public struct ChattyDesignTokens {
         self.launcherBg = Color(hex: launcherBg)
         self.launcherShadow = Color(hex: launcherShadow)
     }
+
+    public static let minimalFallback = ChattyDesignTokens(
+        containerBg: "#f3f2ee", headerBg: "#ffffff", headerText: "#1c1a15",
+        botBubbleBg: "#f3f2ee", botBubbleText: "#1c1a15", botBubbleRadius: 14,
+        userBubbleBg: "#1c1a15", userBubbleText: "#ffffff", userBubbleRadius: 14,
+        launcherBg: "#1c1a15", launcherShadow: "#0000002E"
+    )
+
+    public func applying(_ colorScheme: ChattyColorScheme?) -> ChattyDesignTokens {
+        guard let cs = colorScheme else { return self }
+        return ChattyDesignTokens(
+            containerBg: containerBg,
+            headerBg: chattyParseColor(cs.header?.bg) ?? headerBg,
+            headerText: chattyParseColor(cs.header?.text) ?? headerText,
+            botBubbleBg: chattyParseColor(cs.botBubble?.bg) ?? botBubbleBg,
+            botBubbleText: chattyParseColor(cs.botBubble?.text) ?? botBubbleText,
+            botBubbleRadius: botBubbleRadius,
+            userBubbleBg: chattyParseColor(cs.userBubble?.bg) ?? userBubbleBg,
+            userBubbleText: chattyParseColor(cs.userBubble?.text) ?? userBubbleText,
+            userBubbleRadius: userBubbleRadius,
+            launcherBg: chattyParseColor(cs.launcher?.bg) ?? launcherBg,
+            launcherShadow: launcherShadow
+        )
+    }
+}
+
+/// Safe hex color parser for `ChattyColorScheme` overrides (`#rgb`, `#rrggbb`, `#rrggbbaa`).
+public func chattyParseColor(_ hex: String?) -> Color? {
+    guard let raw = hex?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+        return nil
+    }
+    var s = raw
+    if s.hasPrefix("#") { s.removeFirst() }
+    if s.count == 3 {
+        s = s.map { "\($0)\($0)" }.joined()
+    }
+    guard (s.count == 6 || s.count == 8),
+          s.allSatisfy({ $0.isHexDigit }),
+          let rgba = UInt64(s, radix: 16) else {
+        return nil
+    }
+    if s.count == 8 {
+        return Color(
+            red: Double((rgba >> 24) & 0xFF) / 255,
+            green: Double((rgba >> 16) & 0xFF) / 255,
+            blue: Double((rgba >> 8) & 0xFF) / 255,
+            opacity: Double(rgba & 0xFF) / 255
+        )
+    }
+    return Color(
+        red: Double((rgba >> 16) & 0xFF) / 255,
+        green: Double((rgba >> 8) & 0xFF) / 255,
+        blue: Double(rgba & 0xFF) / 255
+    )
 }
 
 // gradient-glow's header/launcher is a linear-gradient(#a855f7, #ec4899) on
